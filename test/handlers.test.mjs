@@ -41,18 +41,56 @@ const textMsg = (text, extra = {}) => ({
   },
 });
 
-test("/start: убирает клавиатуру и показывает меню", async () => {
+test("/start: показывает постоянную клавиатуру-меню внизу чата", async () => {
   const store = memoryStore();
   const tg = mockTg();
   await handleUpdate(ENV, store, tg, textMsg("/start"));
 
-  assert.equal(tg.sent().length, 2);
-  assert.deepEqual(tg.sent()[0].extra.reply_markup, { remove_keyboard: true });
-  const menu = tg.sent()[1];
+  assert.equal(tg.sent().length, 1);
+  const menu = tg.sent()[0];
   assert.match(menu.text, /Бот дежурств/);
-  const buttons = menu.extra.reply_markup.inline_keyboard.flat();
-  assert.ok(buttons.some((b) => b.callback_data === "schedule_current"));
-  assert.ok(buttons.some((b) => b.url === ENV.WEB_URL)); // кнопка на сайт
+  const kb = menu.extra.reply_markup;
+  assert.ok(kb.keyboard, "должна быть reply-клавиатура, а не inline");
+  assert.equal(kb.resize_keyboard, true);
+  const texts = kb.keyboard.flat().map((b) => b.text);
+  assert.deepEqual(texts, [
+    "📚 Текущее расписание",
+    "📅 Дежурные сегодня",
+    "🔄 Заменить 1-го",
+    "🔄 Заменить 2-го",
+    "📚 Домашние задания",
+    "⚙️ Настройки",
+  ]);
+});
+
+test("кнопка «📚 Домашние задания» отдаёт ссылку на сайт", async () => {
+  const store = memoryStore();
+  const tg = mockTg();
+  await handleUpdate(ENV, store, tg, textMsg("📚 Домашние задания"));
+  assert.equal(tg.sent().length, 1);
+  assert.match(tg.sent()[0].text, new RegExp(ENV.WEB_URL));
+  assert.equal(tg.sent()[0].extra.reply_markup.inline_keyboard[0][0].url, ENV.WEB_URL);
+});
+
+test("кнопка «📚 Текущее расписание» запрашивает API", async () => {
+  const store = memoryStore();
+  const tg = mockTg();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify([
+        { day: "2026-12-22T09:00:00.000Z", times: ["08:00-08:40"], lessons: [[["Русский язык", ["21"]]]] },
+      ]),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  try {
+    await handleUpdate(ENV, store, tg, textMsg("📚 Текущее расписание"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(tg.sent().length, 1);
+  assert.match(tg.sent()[0].text, /10Т вторник, 22 декабря/);
+  assert.match(tg.sent()[0].text, /Русский язык/);
 });
 
 test("«предмет: задание» сохраняется и подтверждается", async () => {
