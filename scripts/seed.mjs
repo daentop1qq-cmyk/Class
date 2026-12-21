@@ -6,15 +6,30 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { contentTypeFor } from "../src/tg.js";
 
 const mode = process.argv.includes("--remote") ? "--remote" : "--local";
 
+// Точка входа wrangler как JS-файл: запуск через node работает и на Windows,
+// где execFileSync("npx") падает с ENOENT (npx там — npx.cmd)
+const wranglerJs = fileURLToPath(
+  new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url)
+);
+
 function kvPut(key, { path, metadata } = {}) {
-  const args = ["wrangler", "kv", "key", "put", key, "--binding", "STORE", mode];
+  const args = ["kv", "key", "put", key, "--binding", "STORE", mode];
   if (path) args.push("--path", path);
   if (metadata) args.push("--metadata", JSON.stringify(metadata));
-  execFileSync("npx", args, { stdio: "inherit" });
+  if (existsSync(wranglerJs)) {
+    execFileSync(process.execPath, [wranglerJs, ...args], { stdio: "inherit" });
+  } else {
+    // Запасной путь: npx, а на Windows — через шелл (там только так видит .cmd)
+    execFileSync("npx", ["wrangler", ...args], {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+  }
 }
 
 kvPut("hw:entries", { path: "homework.json" });
