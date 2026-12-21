@@ -33,10 +33,22 @@ async def index(request: web.Request) -> web.Response:
         return web.Response(text=page.read(), content_type="text/html")
 
 
+async def media_file(request: web.Request) -> web.Response:
+    """Отдаёт фото/файлы-вложения; путь вида ../ игнорируется."""
+    name = request.match_info["name"]
+    if not name or name != os.path.basename(name):
+        raise web.HTTPNotFound()
+    path = os.path.join(homework.MEDIA_DIR, name)
+    if not os.path.isfile(path):
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
+
+
 def build_app() -> web.Application:
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/api/homework", api_homework)
+    app.router.add_get("/media/{name}", media_file)
     return app
 
 

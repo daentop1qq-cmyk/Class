@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -22,9 +23,9 @@ from config import (
     BOT_TOKEN, ADMIN_ID, GROUP_CHAT_ID, RECIPIENTS,
     DUTY_LIST, TIMEZONE, SEND_TIME_HOUR, SEND_TIME_MINUTE,
     SCHEDULE_API_URL, SCHEDULE_CLASS, SCHEDULE_POLL_SECONDS,
-    SCHEDULE_TIMEZONE, WEB_URL
+    SCHEDULE_TIMEZONE, WEB_URL, HOMEWORK_RETENTION_DAYS
 )
-from homework import parse_homework, add_homework
+from homework import parse_homework, add_homework, purge_expired, MEDIA_DIR
 from webapp import start_web, stop_web
 
 logging.basicConfig(level=logging.INFO)
@@ -632,7 +633,75 @@ async def save_homework(message: types.Message):
         reply_to_message_id=message.message_id
     )
 
+
+@dp.message(F.photo | F.document)
+async def save_homework_media(message: types.Message):
+    """Фото или файл с подписью «предмет: задание» сохраняется вместе с вложением.
+
+    Без подписи в группе молчим (чтобы не мешать переписке), в личке — подсказываем.
+    """
+    parsed = parse_homework(message.caption or "")
+    if parsed is None:
+        if message.media_group_id is None and message.chat.type == "private":
+            await message.answer(
+                "Чтобы сохранить фото или файл, подпишите его:\n"
+                "русский: параграф 5, упр. 3"
+            )
+        return
+
+    subject, task = parsed
+
+    if message.photo:
+        source = message.photo[-1].file_id   # самое крупное разрешение
+        ext, original_name, kind = ".jpg", "фото", "photo"
+    else:
+        document = message.document
+        source = document.file_id
+        original_name = document.file_name or "файл"
+        ext = os.path.splitext(original_name)[1]
+        ext = "".join(ch for ch in ext if ch.isalnum() or ch == ".")[:10]
+        kind = "file"
+
+    # Скачиваем вложение в media/ (имя — случайное, чтобы не перезаписывать)
+    os.makedirs(MEDIA_DIR, exist_ok=True)
+    fname = uuid.uuid4().hex + (ext if ext.startswith(".") else "")
+    media = None
+    try:
+        await bot.download(source, destination=os.path.join(MEDIA_DIR, fname))
+        media = {"type": kind, "file": fname, "name": original_name}
+    except Exception:
+        logging.exception("Не удалось скачать вложение %s", original_name)
+
+    entry = add_homework(
+        subject, task,
+        author=message.from_user.full_name,
+        user_id=message.from_user.id,
+        chat_id=message.chat.id,
+        media=media,
+    )
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Открыть сайт", url=WEB_URL)]
+    ])
+    shown = entry["text"] if len(entry["text"]) <= 300 else entry["text"][:300] + "…"
+    if media:
+        label = "📷 фото" if kind == "photo" else f"📎 {original_name}"
+    else:
+        label = "⚠️ вложение не удалось сохранить"
+    await message.answer(
+        f"✅ Сохранено · {entry['subject']}\n{shown}\n{label}\n\n"
+        f"Все задания — на сайте, там же фильтр по предметам.",
+        reply_markup=kb,
+        reply_to_message_id=message.message_id
+    )
+
 # --- ЗАПУСК ---
+
+def purge_homework_job():
+    """Чистка заданий старше HOMEWORK_RETENTION_DAYS дней (вызывается по расписанию)."""
+    removed = purge_expired()
+    if removed:
+        print(f"🧹 Удалено заданий старше {HOMEWORK_RETENTION_DAYS} дней: {removed}")
 
 async def auto_send():
     """Функция для авто-рассылки по расписанию"""
@@ -647,6 +716,9 @@ async def main():
     except Exception:
         logging.exception("Не удалось запустить сайт с домашними заданиями")
 
+    # Сразу убираем задания, которым больше двух недель, и повторяем каждый день.
+    purge_homework_job()
+
     # Сразу загружаем актуальные данные, затем регулярно проверяем новые и исправления.
     await sync_schedules()
     scheduler.add_job(
@@ -657,6 +729,7 @@ async def main():
         coalesce=True
     )
     scheduler.add_job(auto_send, 'cron', hour=SEND_TIME_HOUR, minute=SEND_TIME_MINUTE)
+    scheduler.add_job(purge_homework_job, 'cron', hour=4, minute=30)
     scheduler.start()
 
     print("🚀 Бот запущен.")

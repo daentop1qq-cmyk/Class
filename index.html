@@ -114,6 +114,29 @@
   .card-top time { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
   .task { margin: 0 0 8px; font-size: 15.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
   .author { font-size: 12.5px; color: var(--muted); }
+  .media {
+    display: block;
+    max-width: 280px;
+    max-height: 280px;
+    border-radius: 10px;
+    margin: 4px 0 8px;
+    border: 1px solid var(--border);
+    cursor: zoom-in;
+  }
+  .file-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 8px;
+    padding: 7px 13px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .file-link:hover { filter: brightness(.96); }
   .empty {
     text-align: center;
     padding: 44px 18px;
@@ -237,6 +260,18 @@
     });
   }
 
+  function mediaHtml(e) {
+    const m = e.media;
+    if (!m || !m.file) return "";
+    const url = "/media/" + encodeURIComponent(m.file);
+    if (m.type === "photo") {
+      return `<a href="${url}" target="_blank" rel="noopener">` +
+        `<img class="media" src="${url}" alt="Фото к заданию" loading="lazy"></a>`;
+    }
+    return `<a class="file-link" href="${url}" target="_blank" rel="noopener">` +
+      `📎 ${escapeHtml(m.name || "файл")}</a>`;
+  }
+
   function renderList() {
     const list = $("list");
     const rows = visibleEntries();
@@ -264,6 +299,7 @@
           <time>${fmtDate(e.created_at)}</time>
         </div>
         <p class="task">${escapeHtml(e.text)}</p>
+        ${mediaHtml(e)}
         ${e.author ? `<div class="author">👤 ${escapeHtml(e.author)}</div>` : ""}
       `;
       list.appendChild(card);
