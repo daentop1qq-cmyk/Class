@@ -40,7 +40,7 @@ test("parseHomework: отклоняет переписку и мусор", () =>
 
 test("mediaKey: путь вида ../ схлопывается в имя файла", () => {
   assert.equal(mediaKey("../../etc/passwd"), "media:passwd");
-  assert.equal(mediaKey("homework_demo.jpg"), "media:homework_demo.jpg");
+  assert.equal(mediaKey("photo.jpg"), "media:photo.jpg");
 });
 
 test("add/list/subjects: порядок и фильтр по предмету", async () => {
