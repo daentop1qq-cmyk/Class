@@ -37,3 +37,8 @@ SCHEDULE_TIMEZONE = "Asia/Yekaterinburg"
 TIMEZONE = "Europe/Moscow"
 SEND_TIME_HOUR = 5
 SEND_TIME_MINUTE = 50
+
+# Сайт с домашними заданиями («русский: задание…» → сохраняется на сайт)
+WEB_HOST = "0.0.0.0"        # слушать на всех интерфейсах
+WEB_PORT = 8080
+WEB_URL = "http://localhost:8080"  # ЗАМЕНИ на публичный адрес сервера — он открывается кнопкой из бота

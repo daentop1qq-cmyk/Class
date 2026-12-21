@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>📚 Домашние задания</title>
+<style>
+  :root {
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    color: #fff;
+    padding: 26px 16px 22px;
+  }
+  header .wrap { max-width: 860px; margin: 0 auto; }
+  header h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .2px; }
+  header p { margin: 0; opacity: .85; font-size: 14px; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .toolbar input {
+    flex: 1;
+    padding: 11px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 15px;
+    background: var(--card);
+    outline: none;
+  }
+  .toolbar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .toolbar button {
+    padding: 11px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+    font-size: 15px;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-size: 14px;
+    cursor: pointer;
+    color: var(--text);
+    transition: all .15s ease;
+  }
+  .chip b {
+    font-size: 12px;
+    background: var(--bg);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 1px 7px;
+  }
+  .chip:hover { border-color: var(--accent); }
+  .chip.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .chip.active b { background: rgba(255,255,255,.25); color: #fff; }
+  .list { margin-top: 16px; display: grid; gap: 12px; padding-bottom: 40px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 2px rgba(16,24,40,.04);
+  }
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .badge {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 11px;
+    border-radius: 999px;
+    text-transform: capitalize;
+  }
+  .card-top time { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .task { margin: 0 0 8px; font-size: 15.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .author { font-size: 12.5px; color: var(--muted); }
+  .empty {
+    text-align: center;
+    padding: 44px 18px;
+    background: var(--card);
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+    color: var(--muted);
+  }
+  .empty .big { font-size: 40px; margin-bottom: 10px; }
+  .empty code {
+    display: inline-block;
+    margin-top: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .error { color: #b91c1c; padding: 20px 0; }
+  @media (max-width: 560px) {
+    header h1 { font-size: 21px; }
+    .card-top { flex-direction: column; align-items: flex-start; gap: 6px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>📚 Домашние задания</h1>
+    <p id="subtitle">Загружаю…</p>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="🔍 Поиск по заданиям…" autocomplete="off">
+      <button id="refresh" type="button" title="Обновить">⟳</button>
+    </div>
+    <div id="chips" class="chips"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="list" class="list"></div>
+</main>
+
+<script>
+  let entries = [];
+  let subjects = [];
+  let activeSubject = null;
+  let query = "";
+
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function subjectColor(subject) {
+    let h = 0;
+    for (const ch of subject) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    return h;
+  }
+
+  function fmtDate(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return escapeHtml(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  async function load() {
+    try {
+      const res = await fetch("/api/homework", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      entries = data.entries || [];
+      subjects = data.subjects || [];
+      renderChips();
+      renderList();
+      const now = new Date();
+      const p = (n) => String(n).padStart(2, "0");
+      $("subtitle").textContent =
+        `${entries.length} заданий · ${subjects.length} предметов · обновлено ${p(now.getHours())}:${p(now.getMinutes())}`;
+    } catch (err) {
+      $("subtitle").innerHTML = `<span class="error">Не удалось загрузить задания: ${escapeHtml(err.message)}</span>`;
+    }
+  }
+
+  function renderChips() {
+    const chips = $("chips");
+    chips.innerHTML = "";
+    const items = [{ value: null, label: "Все", count: entries.length }]
+      .concat(subjects.map((s) => ({
+        value: s,
+        label: s,
+        count: entries.filter((e) => e.subject === s).length,
+      })));
+    for (const item of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip" + (activeSubject === item.value ? " active" : "");
+      b.innerHTML = `<span>${escapeHtml(item.label)}</span><b>${item.count}</b>`;
+      b.addEventListener("click", () => {
+        activeSubject = item.value;
+        renderChips();
+        renderList();
+      });
+      chips.appendChild(b);
+    }
+  }
+
+  function visibleEntries() {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (activeSubject && e.subject !== activeSubject) return false;
+      if (!q) return true;
+      return (
+        (e.subject || "").toLowerCase().includes(q) ||
+        (e.text || "").toLowerCase().includes(q) ||
+        (e.author || "").toLowerCase().includes(q)
+      );
+    });
+  }
+
+  function renderList() {
+    const list = $("list");
+    const rows = visibleEntries();
+    list.innerHTML = "";
+
+    if (!rows.length) {
+      const hint = entries.length
+        ? "Ничего не найдено — попробуйте другой фильтр."
+        : 'Напишите боту сообщение вида:<br><code>русский: параграф 5, упр. 3</code>';
+      list.innerHTML = `<div class="empty"><div class="big">${entries.length ? "🔍" : "📭"}</div>
+        <div>${entries.length ? "Ничего не найдено" : "Пока нет заданий"}</div>
+        <div style="margin-top:6px;font-size:14px">${hint}</div></div>`;
+      return;
+    }
+
+    for (const e of rows) {
+      const hue = subjectColor(e.subject || "");
+      const card = document.createElement("article");
+      card.className = "card";
+      card.innerHTML = `
+        <div class="card-top">
+          <span class="badge" style="background:hsl(${hue},72%,93%);color:hsl(${hue},55%,32%)">
+            ${escapeHtml(e.subject)}
+          </span>
+          <time>${fmtDate(e.created_at)}</time>
+        </div>
+        <p class="task">${escapeHtml(e.text)}</p>
+        ${e.author ? `<div class="author">👤 ${escapeHtml(e.author)}</div>` : ""}
+      `;
+      list.appendChild(card);
+    }
+  }
+
+  $("search").addEventListener("input", (ev) => {
+    query = ev.target.value;
+    renderList();
+  });
+  $("refresh").addEventListener("click", load);
+
+  load();
+  setInterval(load, 60000); // подхватываем свежие задания без перезагрузки
+</script>
+</body>
+</html>
