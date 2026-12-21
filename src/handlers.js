@@ -32,20 +32,26 @@ export async function setEnabled(store, on) {
 
 // --- клавиатуры ---
 
-export function mainKb(env) {
+// Постоянная клавиатура внизу чата (у поля ввода). У reply-кнопок нет url,
+// поэтому «Домашние задания» по нажатию отдаёт ссылку сообщением.
+export function mainReplyKb(env) {
   const rows = [
-    [{ text: "📚 Текущее расписание", callback_data: "schedule_current" }],
-    [{ text: "📅 Дежурные сегодня", callback_data: "menu_duty_today" }],
+    [{ text: "📚 Текущее расписание" }],
+    [{ text: "📅 Дежурные сегодня" }],
     [
-      { text: "🔄 Заменить 1-го", callback_data: "menu_replace_0" },
-      { text: "🔄 Заменить 2-го", callback_data: "menu_replace_1" },
+      { text: "🔄 Заменить 1-го" },
+      { text: "🔄 Заменить 2-го" },
     ],
   ];
   if (env.WEB_URL) {
-    rows.push([{ text: "📚 Домашние задания", url: env.WEB_URL }]);
+    rows.push([{ text: "📚 Домашние задания" }]);
   }
-  rows.push([{ text: "⚙️ Настройки", callback_data: "menu_settings" }]);
-  return { inline_keyboard: rows };
+  rows.push([{ text: "⚙️ Настройки" }]);
+  return {
+    keyboard: rows,
+    resize_keyboard: true,
+    input_field_placeholder: "«предмет: задание» — сохранить на сайт",
+  };
 }
 
 function siteKb(env) {
@@ -55,10 +61,10 @@ function siteKb(env) {
 }
 
 function settingsKb(enabled) {
+  // Без «↩️ В меню»: главное меню теперь постоянно внизу чата
   return {
     inline_keyboard: [
       [{ text: enabled ? "🔴 Выключить" : "🟢 Включить", callback_data: "toggle_bot" }],
-      [{ text: "↩️ В меню", callback_data: "main_menu" }],
     ],
   };
 }
@@ -103,15 +109,28 @@ async function onCommand(env, store, tg, msg) {
   const base = msg.text.split(/\s+/)[0].split("@")[0].toLowerCase();
   if (base !== "/start") return;
 
-  // Убираем старую постоянную клавиатуру-ответ, которая мешала печатать в группе
-  await tg.sendMessage(msg.chat.id, "Клавиатура убрана — меню теперь под сообщением.", {
-    reply_markup: { remove_keyboard: true },
-  });
+  // Меню — постоянной клавиатурой внизу чата, рядом с полем ввода
   const enabled = await isEnabled(store);
   await tg.sendMessage(msg.chat.id, mainText(enabled), {
     ...markdown(),
-    reply_markup: mainKb(env),
+    reply_markup: mainReplyKb(env),
   });
+}
+
+/** Сообщение с текущим расписанием (используется и callback'ом, и кнопкой клавиатуры). */
+async function sendCurrentSchedule(tg, chatId) {
+  try {
+    const schedules = await fetchLatestSchedules();
+    const schedule = getCurrentSchedule(schedules);
+    if (!schedule) {
+      await tg.sendMessage(chatId, `В API пока нет расписания для класса ${SCHEDULE_CLASS}.`);
+      return;
+    }
+    await tg.sendMessage(chatId, formatSchedule(schedule), { reply_markup: scheduleKb() });
+  } catch (err) {
+    console.error("не удалось показать текущее расписание", err);
+    await tg.sendMessage(chatId, "Не удалось загрузить расписание. Попробуйте немного позже.");
+  }
 }
 
 async function sendDutyToAll(store, tg) {
@@ -173,6 +192,20 @@ async function onText(env, store, tg, msg) {
     await tg.sendMessage(chatId, `Текущий статус: ${status}`, {
       reply_markup: settingsKb(enabled),
     });
+    return;
+  }
+  if (text === "📚 Текущее расписание") {
+    await sendCurrentSchedule(tg, chatId);
+    return;
+  }
+  if (text === "📚 Домашние задания") {
+    if (env.WEB_URL) {
+      await tg.sendMessage(chatId, `📚 Все домашние задания:\n${env.WEB_URL}`, {
+        reply_markup: siteKb(env),
+      });
+    } else {
+      await tg.sendMessage(chatId, "Сайт ещё не настроен.");
+    }
     return;
   }
 
@@ -274,18 +307,7 @@ async function onCallback(env, store, tg, cb) {
 
   if (data === "schedule_current") {
     await safeAnswer(tg, cb.id, { text: "Загружаю расписание…" });
-    try {
-      const schedules = await fetchLatestSchedules();
-      const schedule = getCurrentSchedule(schedules);
-      if (!schedule) {
-        await tg.sendMessage(chatId, `В API пока нет расписания для класса ${SCHEDULE_CLASS}.`);
-        return;
-      }
-      await tg.sendMessage(chatId, formatSchedule(schedule), { reply_markup: scheduleKb() });
-    } catch (err) {
-      console.error("не удалось показать текущее расписание", err);
-      await tg.sendMessage(chatId, "Не удалось загрузить расписание. Попробуйте немного позже.");
-    }
+    await sendCurrentSchedule(tg, chatId);
     return;
   }
 
@@ -376,10 +398,8 @@ async function onCallback(env, store, tg, cb) {
 
   if (data === "main_menu") {
     const enabled = await isEnabled(store);
-    await tg.editMessageText(chatId, messageId, mainText(enabled), {
-      reply_markup: mainKb(env),
-      ...markdown(),
-    });
+    // Меню-клавиатура уже внизу чата — инлайн-кнопки не нужны
+    await tg.editMessageText(chatId, messageId, mainText(enabled), markdown());
     await safeAnswer(tg, cb.id);
     return;
   }
