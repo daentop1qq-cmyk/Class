@@ -35,6 +35,49 @@ async function handleTelegramWebhook(request, env) {
   return new Response("ok");
 }
 
+// Регистрация вебхука и диагностика — выполняются С Cloudflare, а не с машины
+// пользователя (api.telegram.org у него может быть заблокирован провайдером).
+// Защита: ?secret= должен совпадать с секретом WEBHOOK_SECRET.
+async function handleAdminSetup(request, url, env) {
+  const secret = url.searchParams.get("secret");
+  if (!env.WEBHOOK_SECRET || secret !== env.WEBHOOK_SECRET) {
+    return new Response("forbidden", { status: 403 });
+  }
+  if (!env.BOT_TOKEN) {
+    return json({ ok: false, error: "BOT_TOKEN не задан" }, 500);
+  }
+  const api = `https://api.telegram.org/bot${env.BOT_TOKEN}`;
+
+  try {
+    if (url.pathname === "/admin/set-webhook") {
+      const origin = `${url.protocol}//${url.host}`;
+      const res = await fetch(`${api}/setWebhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          url: `${origin}/telegram`,
+          secret_token: env.WEBHOOK_SECRET,
+          allowed_updates: ["message", "callback_query"],
+          drop_pending_updates: true,
+        }),
+      });
+      return new Response(await res.text(), {
+        status: res.status,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    }
+
+    // /admin/webhook-info — что видит Telegram про вебхук
+    const res = await fetch(`${api}/getWebhookInfo`);
+    return new Response(await res.text(), {
+      status: res.status,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+  } catch (err) {
+    return json({ ok: false, error: `Telegram API недоступен: ${err.message}` }, 502);
+  }
+}
+
 async function handleApiHomework(url, env) {
   try {
     const store = createStore(env);
@@ -91,6 +134,9 @@ export default {
     }
     if (request.method === "GET" && url.pathname.startsWith("/media/")) {
       return handleMedia(url.pathname, env);
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/admin/")) {
+      return handleAdminSetup(request, url, env);
     }
 
     // Остальное (/, index.html, …) — статика сайта
