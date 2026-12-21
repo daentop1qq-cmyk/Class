@@ -34,7 +34,7 @@ Telegram-бот (дежурные, расписание, ДЗ) и сайт с ф
 ```bash
 npm install
 npm test            # 25 юнит-тестов (node:test)
-npm run seed        # залить демо-данные (homework.json, media/, current/queue) в локальную KV
+npm run seed        # залить seed-данные (homework.json, media/, current/queue) в локальную KV
 npm run dev         # http://localhost:8787
 ```
 
@@ -89,5 +89,6 @@ npm run dev         # http://localhost:8787
 Конфигурация (ID чатов, список дежурных, время рассылки) — в `src/config.js`;
 токен и секрет вебхука — в секретах Cloudflare.
 
-Данные `homework.json`, `media/`, `current.json`, `queue.json` в корне —
-демо/seed-исходники; `npm run seed` кладёт их в KV.
+`homework.json` (пуст по умолчанию), `media/`, `current.json`, `queue.json` в
+корне — seed-исходники; заполните их своими данными и выполните `npm run seed`,
+чтобы залить в KV (`--remote` — боевую).
