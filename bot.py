@@ -22,8 +22,10 @@ from config import (
     BOT_TOKEN, ADMIN_ID, GROUP_CHAT_ID, RECIPIENTS,
     DUTY_LIST, TIMEZONE, SEND_TIME_HOUR, SEND_TIME_MINUTE,
     SCHEDULE_API_URL, SCHEDULE_CLASS, SCHEDULE_POLL_SECONDS,
-    SCHEDULE_TIMEZONE
+    SCHEDULE_TIMEZONE, WEB_URL
 )
+from homework import parse_homework, add_homework
+from webapp import start_web, stop_web
 
 logging.basicConfig(level=logging.INFO)
 
@@ -58,6 +60,7 @@ main_kb = InlineKeyboardMarkup(inline_keyboard=[
         InlineKeyboardButton(text="🔄 Заменить 1-го", callback_data="menu_replace_0"),
         InlineKeyboardButton(text="🔄 Заменить 2-го", callback_data="menu_replace_1")
     ],
+    [InlineKeyboardButton(text="📚 Домашние задания", url=WEB_URL)],
     [InlineKeyboardButton(text="⚙️ Настройки", callback_data="menu_settings")]
 ])
 
@@ -597,6 +600,38 @@ async def toggle_bot(callback: types.CallbackQuery):
     await callback.message.edit_text(f"Статус изменён: {status}", reply_markup=settings_kb)
     await callback.answer("Готово!")
 
+# --- ДОМАШНИЕ ЗАДАНИЯ: «предмет: задание» → сайт ---
+
+@dp.message(F.text)
+async def save_homework(message: types.Message):
+    """Любое сообщение вида «русский: задание такое-то» сохраняется на сайт.
+
+    Обработчик регистрируется последним: пока текст не похож на
+    «предмет: задание», сообщение остаётся без внимания.
+    """
+    parsed = parse_homework(message.text)
+    if parsed is None:
+        return
+
+    subject, task = parsed
+    entry = add_homework(
+        subject, task,
+        author=message.from_user.full_name,
+        user_id=message.from_user.id,
+        chat_id=message.chat.id,
+    )
+
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Открыть сайт", url=WEB_URL)]
+    ])
+    shown = entry["text"] if len(entry["text"]) <= 300 else entry["text"][:300] + "…"
+    await message.answer(
+        f"✅ Сохранено · {entry['subject']}\n{shown}\n\n"
+        f"Все задания — на сайте, там же фильтр по предметам.",
+        reply_markup=kb,
+        reply_to_message_id=message.message_id
+    )
+
 # --- ЗАПУСК ---
 
 async def auto_send():
@@ -605,6 +640,12 @@ async def auto_send():
 
 async def main():
     reset_current_pair()
+
+    # Сайт с домашними заданиями живёт в том же процессе, что и бот.
+    try:
+        await start_web()
+    except Exception:
+        logging.exception("Не удалось запустить сайт с домашними заданиями")
 
     # Сразу загружаем актуальные данные, затем регулярно проверяем новые и исправления.
     await sync_schedules()
@@ -620,7 +661,10 @@ async def main():
 
     print("🚀 Бот запущен.")
     print(f"📢 Рассылка пойдёт в: {RECIPIENTS}")
-    await dp.start_polling(bot)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await stop_web()
 
 if __name__ == "__main__":
     try:
